@@ -30,3 +30,17 @@ Tests (no API key needed): `pytest`
 
 The database is SQLite for now. PostgreSQL comes with the Docker setup.
 Do not upload private documents on the free API tier.
+
+## Evaluation
+
+30-question test set on one 27-page PDF (`eval/questions.csv`):
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate@5 (28 answerable questions) | 100% |
+| Retrieval MRR | 0.79 |
+| Answer accuracy (keyword check) | 30/30 |
+
+This is a small, simple test set. Harder multi-document questions are next.
+
+Run: `python evaluate.py Explore_Nashik.pdf --answers`
