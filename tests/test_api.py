@@ -1,0 +1,100 @@
+import io
+import os
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
+
+TMP = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = f"sqlite:///{TMP}/test.db"  # never touch real data
+os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-123"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import main  # noqa: E402
+import rag  # noqa: E402
+from db import Base, engine  # noqa: E402
+
+
+class FakeModels:
+    """Stands in for Gemini, so tests are free and offline."""
+    broken = False
+
+    def embed_content(self, model, contents, config):
+        if self.broken:
+            raise RuntimeError("model down")
+        return types.SimpleNamespace(
+            embeddings=[types.SimpleNamespace(values=[1.0, 0.5]) for _ in contents])
+
+    def generate_content(self, **kwargs):
+        return types.SimpleNamespace(text="stub [1]")
+
+
+@pytest.fixture
+def client():
+    Base.metadata.drop_all(engine)
+    rag._client = types.SimpleNamespace(models=FakeModels())
+    col = rag.collection(tempfile.mkdtemp())
+    main.app.dependency_overrides[main.get_collection] = lambda: col
+    with TestClient(main.app) as c:
+        yield c
+
+
+def login(client, name):
+    client.post("/signup", json={"username": name, "password": "password123"})
+    r = client.post("/login", data={"username": name, "password": "password123"})
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def pdf(text):
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    c.drawString(72, 700, text)
+    c.save()
+    return buf.getvalue()
+
+
+def upload(client, headers, data, name="a.pdf"):
+    return client.post("/documents", headers=headers, files={"file": (name, data)})
+
+
+def test_login_required(client):
+    assert client.get("/documents").status_code == 401
+    assert client.post("/ask", json={"question": "hi"}).status_code == 401
+
+
+def test_wrong_password(client):
+    login(client, "asha")
+    r = client.post("/login", data={"username": "asha", "password": "nope-nope"})
+    assert r.status_code == 401
+
+
+def test_upload_and_ask(client):
+    h = login(client, "asha")
+    assert upload(client, h, pdf("Leave is 20 days")).status_code == 201
+    r = client.post("/ask", headers=h, json={"question": "leave?"}).json()
+    assert r["sources"][0]["page"] == 1
+
+
+def test_users_cannot_see_each_others_files(client):
+    a, b = login(client, "asha"), login(client, "ravi")
+    doc_id = upload(client, a, pdf("Asha secret")).json()["id"]
+    assert client.get("/documents", headers=b).json() == []
+    assert client.post("/ask", headers=b, json={"question": "secret?"}).json()["sources"] == []
+    assert client.delete(f"/documents/{doc_id}", headers=b).status_code == 404
+    assert client.delete(f"/documents/{doc_id}", headers=a).status_code == 204
+
+
+@pytest.mark.parametrize("data", [b"hello", b"%PDF-1.4 broken"])
+def test_bad_files(client, data):
+    assert upload(client, login(client, "asha"), data).status_code == 400
+
+
+def test_model_failure_saves_nothing(client):
+    h = login(client, "asha")
+    rag._client.models.broken = True
+    assert upload(client, h, pdf("x y z")).status_code == 502
+    assert client.get("/documents", headers=h).json() == []

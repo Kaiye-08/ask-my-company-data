@@ -1,0 +1,124 @@
+"""FastAPI backend."""
+import hashlib
+import io
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import auth
+import rag
+from db import Base, Document, User, engine, get_db
+
+MAX_BYTES = 10 * 1024 * 1024
+MAX_CHUNKS = 500
+log = logging.getLogger("askdata")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    Base.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title="Ask My Company Data", lifespan=lifespan)
+
+
+def get_collection():
+    return rag.collection()
+
+
+class Signup(BaseModel):
+    username: str = Field(pattern=r"^[A-Za-z0-9_]{3,30}$")
+    password: str = Field(min_length=8, max_length=72)
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+@app.post("/signup", status_code=201)
+def signup(body: Signup, db: Session = Depends(get_db)):
+    if len(body.password.encode()) > 72:
+        raise HTTPException(422, "Password is too long")
+    db.add(User(username=body.username, password_hash=auth.hash_password(body.password)))
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(409, "Username already taken")
+    return {"username": body.username}
+
+
+@app.post("/login")
+def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.username == form.username))
+    if not user or not auth.check_password(form.password, user.password_hash):
+        raise HTTPException(401, "Wrong username or password")
+    return {"access_token": auth.make_token(user.id), "token_type": "bearer"}
+
+
+@app.post("/documents", status_code=201)
+def upload(file: UploadFile, user: User = Depends(auth.current_user),
+           db: Session = Depends(get_db), col=Depends(get_collection)):
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "File is larger than 10 MB")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400, "Not a PDF file")
+    sha = hashlib.sha256(data).hexdigest()
+    if db.scalar(select(Document).where(Document.user_id == user.id, Document.sha == sha)):
+        raise HTTPException(409, "You already uploaded this file")
+    try:
+        pages = rag.read_pages(io.BytesIO(data))
+    except Exception:
+        log.exception("Could not read PDF")
+        raise HTTPException(400, "PDF is damaged or password protected")
+    if not pages:
+        raise HTTPException(400, "No text found (scanned PDF?)")
+    if len(pages) > MAX_CHUNKS:
+        raise HTTPException(413, "Document is too long")
+
+    doc = Document(user_id=user.id, name=file.filename or "file.pdf",
+                   sha=sha, chunks=len(pages))
+    db.add(doc)
+    db.flush()  # get doc.id; nothing is saved unless indexing succeeds
+    try:
+        rag.index(col, user.id, doc.id, doc.name, pages)
+    except Exception:
+        log.exception("Indexing failed")
+        db.rollback()
+        raise HTTPException(502, "The AI service failed. Try again shortly.")
+    db.commit()
+    return {"id": doc.id, "name": doc.name, "chunks": doc.chunks}
+
+
+@app.get("/documents")
+def list_documents(user: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    docs = db.scalars(select(Document).where(Document.user_id == user.id))
+    return [{"id": d.id, "name": d.name, "chunks": d.chunks} for d in docs]
+
+
+@app.delete("/documents/{doc_id}", status_code=204)
+def delete_document(doc_id: int, user: User = Depends(auth.current_user),
+                    db: Session = Depends(get_db), col=Depends(get_collection)):
+    doc = db.get(Document, doc_id)
+    if doc is None or doc.user_id != user.id:
+        raise HTTPException(404, "Document not found")
+    col.delete(where={"doc_id": doc_id})
+    db.delete(doc)
+    db.commit()
+
+
+@app.post("/ask")
+def ask(body: Question, user: User = Depends(auth.current_user), col=Depends(get_collection)):
+    try:
+        text, sources = rag.answer(col, user.id, body.question)
+    except Exception:
+        log.exception("Answering failed")
+        raise HTTPException(502, "The AI service failed. Try again shortly.")
+    return {"answer": text, "sources": sources}

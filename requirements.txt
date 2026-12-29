@@ -1,0 +1,11 @@
+google-genai
+chromadb
+pypdf
+fastapi
+uvicorn
+python-multipart
+sqlalchemy
+bcrypt
+PyJWT
+streamlit
+requests
