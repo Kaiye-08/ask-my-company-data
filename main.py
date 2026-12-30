@@ -10,13 +10,13 @@ from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import auth
 import rag
-from db import Base, Document, User, engine, get_db
+from db import Chunk, Document, User, get_db, init_db
 
 STATIC = Path(__file__).parent / "static"
 MAX_BYTES = 10 * 1024 * 1024
@@ -26,7 +26,7 @@ log = logging.getLogger("askdata")
 
 @asynccontextmanager
 async def lifespan(app):
-    Base.metadata.create_all(engine)
+    init_db()
     yield
 
 
@@ -41,10 +41,6 @@ def home():
     # Only allow scripts and styles from this server.
     return FileResponse(STATIC / "index.html",
                         headers={"Content-Security-Policy": "default-src 'self'"})
-
-
-def get_collection():
-    return rag.collection()
 
 
 class Signup(BaseModel):
@@ -78,7 +74,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
 
 @app.post("/documents", status_code=201)
 def upload(file: UploadFile, user: User = Depends(auth.current_user),
-           db: Session = Depends(get_db), col=Depends(get_collection)):
+           db: Session = Depends(get_db)):
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "File is larger than 10 MB")
@@ -102,7 +98,7 @@ def upload(file: UploadFile, user: User = Depends(auth.current_user),
     db.add(doc)
     db.flush()  # get doc.id; nothing is saved unless indexing succeeds
     try:
-        rag.index(col, user.id, doc.id, doc.name, pages)
+        rag.index(db, user.id, doc.id, doc.name, pages)
     except Exception:
         log.exception("Indexing failed")
         db.rollback()
@@ -119,19 +115,20 @@ def list_documents(user: User = Depends(auth.current_user), db: Session = Depend
 
 @app.delete("/documents/{doc_id}", status_code=204)
 def delete_document(doc_id: int, user: User = Depends(auth.current_user),
-                    db: Session = Depends(get_db), col=Depends(get_collection)):
+                    db: Session = Depends(get_db)):
     doc = db.get(Document, doc_id)
     if doc is None or doc.user_id != user.id:
         raise HTTPException(404, "Document not found")
-    col.delete(where={"doc_id": doc_id})
+    db.execute(delete(Chunk).where(Chunk.doc_id == doc_id))
     db.delete(doc)
     db.commit()
 
 
 @app.post("/ask")
-def ask(body: Question, user: User = Depends(auth.current_user), col=Depends(get_collection)):
+def ask(body: Question, user: User = Depends(auth.current_user),
+        db: Session = Depends(get_db)):
     try:
-        text, sources = rag.answer(col, user.id, body.question)
+        text, sources = rag.answer(db, user.id, body.question)
     except Exception:
         log.exception("Answering failed")
         raise HTTPException(502, "The AI service failed. Try again shortly.")

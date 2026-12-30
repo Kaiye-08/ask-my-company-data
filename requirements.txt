@@ -1,5 +1,4 @@
 google-genai
-chromadb>=1.5,<2
 pypdf
 fastapi
 uvicorn
@@ -8,3 +7,4 @@ sqlalchemy
 bcrypt
 PyJWT
 psycopg[binary]
+pgvector

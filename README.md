@@ -34,7 +34,7 @@ Log in, upload PDFs and get answers with page citations. Each user sees only the
 API docs: http://localhost:8000/docs
 Tests (no API key needed): `pytest`
 
-Without Docker the database is SQLite. Docker Compose uses PostgreSQL.
+Docker Compose uses PostgreSQL with pgvector for the search index. Without Docker, SQLite is used.
 Do not upload private documents on the free API tier.
 
 ## Evaluation

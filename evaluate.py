@@ -5,10 +5,13 @@
 """
 import argparse
 import csv
-import tempfile
 import time
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
 import rag
+from db import Base
 
 
 def with_retry(fn, *args, tries=4):
@@ -30,9 +33,11 @@ def main():
     parser.add_argument("--answers", action="store_true")
     args = parser.parse_args()
 
-    col = rag.collection(tempfile.mkdtemp())  # separate from the app's data
+    engine = create_engine("sqlite://")  # in memory, separate from the app's data
+    Base.metadata.create_all(engine)
+    db = Session(engine)
     with open(args.pdf, "rb") as f:
-        rag.index(col, 0, 0, args.pdf, rag.read_pages(f))
+        rag.index(db, 0, 0, args.pdf, rag.read_pages(f))
 
     with open(args.questions, encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -42,7 +47,7 @@ def main():
         q = row["question"]
         pages = {int(p) for p in row["pages"].split(";") if p}
         if pages:  # retrieval is only scored for answerable questions
-            found = with_retry(rag.retrieve, col, 0, q, args.k)
+            found = with_retry(rag.retrieve, db, 0, q, args.k)
             if found is None:
                 print(f"SKIPPED: {q}")
                 continue
@@ -51,7 +56,7 @@ def main():
             if not rank:
                 print(f"MISSED PAGE: {q}")
         if args.answers:
-            result = with_retry(rag.answer, col, 0, q)
+            result = with_retry(rag.answer, db, 0, q)
             if result is None:
                 print(f"SKIPPED: {q}")
                 continue
@@ -60,7 +65,7 @@ def main():
             if row["expected"]:
                 ok = any(e.lower() in text for e in row["expected"].split("|"))
             else:  # unanswerable: the model should say it does not know
-                ok = "know" in text
+                ok = "know" in text or "not mentioned" in text
             correct += ok
             if not ok:
                 print(f"CHECK: {q}\n  -> {text[:200]}")

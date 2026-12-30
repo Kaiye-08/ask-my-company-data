@@ -1,12 +1,16 @@
 """Core RAG logic: PDF -> chunks -> embeddings -> retrieval -> cited answer."""
+import math
 import os
 import re
 import time
 
-import chromadb
 from google import genai
 from google.genai import errors, types
+from pgvector.sqlalchemy import Vector
 from pypdf import PdfReader
+from sqlalchemy import cast, func, select
+
+from db import Chunk
 
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gemini-3.8-flash")
 FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
@@ -20,11 +24,6 @@ def client():
     if _client is None:
         _client = genai.Client()  # reads GEMINI_API_KEY
     return _client
-
-
-def collection(path=os.getenv("CHROMA_PATH", "chroma_db")):
-    db = chromadb.PersistentClient(path=path)
-    return db.get_or_create_collection("docs", metadata={"hnsw:space": "cosine"})
 
 
 def chunk(text, size=1000, overlap=150):
@@ -61,36 +60,47 @@ def read_pages(file):
             for piece in chunk(page.extract_text() or "")]
 
 
-def index(col, user_id, doc_id, name, pages):
-    texts = [piece for _, piece in pages]
-    col.upsert(
-        ids=[f"{doc_id}-{i}" for i in range(len(pages))],
-        documents=texts,
-        embeddings=embed(texts, "RETRIEVAL_DOCUMENT"),
-        metadatas=[{"user_id": user_id, "doc_id": doc_id, "source": name, "page": p}
-                   for p, _ in pages])
+def index(db, user_id, doc_id, name, pages):
+    """Embed the chunks and add them to the session. The caller commits."""
+    vectors = embed([piece for _, piece in pages], "RETRIEVAL_DOCUMENT")
+    db.add_all(Chunk(user_id=user_id, doc_id=doc_id, source=name, page=page,
+                     text=piece, embedding=vector)
+               for (page, piece), vector in zip(pages, vectors))
 
 
-def retrieve(col, user_id, question, k=5):
+def as_source(c):
+    return {"text": c.text, "source": c.source, "page": c.page}
+
+
+def cosine_distance(a, b):
+    norm = math.hypot(*a) * math.hypot(*b)
+    return 1 - sum(x * y for x, y in zip(a, b)) / norm if norm else 1
+
+
+def retrieve(db, user_id, question, k=5):
     """Search only this user's chunks."""
-    res = col.query(query_embeddings=embed([question], "RETRIEVAL_QUERY"),
-                    n_results=k, where={"user_id": user_id})
-    return [{"text": t, "source": m["source"], "page": m["page"]}
-            for t, m in zip(res["documents"][0], res["metadatas"][0])]
+    query = embed([question], "RETRIEVAL_QUERY")[0]
+    mine = select(Chunk).where(Chunk.user_id == user_id)
+    if db.get_bind().dialect.name == "postgresql":
+        distance = Chunk.embedding.op("<=>")(cast(query, Vector()))
+        found = db.scalars(mine.order_by(distance).limit(k))
+    else:
+        found = sorted(db.scalars(mine),
+                       key=lambda c: cosine_distance(query, c.embedding))[:k]
+    return [as_source(c) for c in found]
 
 
 FULL_CONTEXT_LIMIT = 120  # chunks; small libraries are read in full
 TOP_K = 15
 
 
-def select_context(col, user_id, question):
+def select_context(db, user_id, question):
     """All chunks in order for small libraries, otherwise the closest matches."""
-    mine = col.get(where={"user_id": user_id}, include=["documents", "metadatas"])
-    if len(mine["ids"]) > FULL_CONTEXT_LIMIT:
-        return retrieve(col, user_id, question, TOP_K)
-    rows = sorted(zip(mine["ids"], mine["documents"], mine["metadatas"]),
-                  key=lambda r: tuple(map(int, r[0].split("-"))))
-    return [{"text": t, "source": m["source"], "page": m["page"]} for _, t, m in rows]
+    mine = select(Chunk).where(Chunk.user_id == user_id)
+    total = db.scalar(select(func.count()).select_from(mine.subquery()))
+    if total > FULL_CONTEXT_LIMIT:
+        return retrieve(db, user_id, question, TOP_K)
+    return [as_source(c) for c in db.scalars(mine.order_by(Chunk.doc_id, Chunk.id))]
 
 
 def keep_cited(text, sources):
@@ -128,9 +138,9 @@ def generate(contents, config):
                 raise
 
 
-def answer(col, user_id, question):
+def answer(db, user_id, question):
     """Returns (answer_text, sources_used_as_context)."""
-    sources = select_context(col, user_id, question)
+    sources = select_context(db, user_id, question)
     if not sources:
         return "Upload a PDF first.", []
     context = "\n\n".join(

@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir --retries 10 -r requirements.txt
 COPY *.py ./
 COPY static ./static
 
-RUN useradd --create-home appuser && mkdir /data && chown appuser /data
+RUN useradd --create-home appuser
 USER appuser
 
 EXPOSE 8000

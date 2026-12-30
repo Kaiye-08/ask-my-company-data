@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 from reportlab.pdfgen import canvas
 
 TMP = tempfile.mkdtemp()
@@ -16,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import main  # noqa: E402
 import rag  # noqa: E402
-from db import Base, engine  # noqa: E402
+from db import Base, Chunk, engine  # noqa: E402
 
 
 class FakeModels:
@@ -37,8 +39,6 @@ class FakeModels:
 def client():
     Base.metadata.drop_all(engine)
     rag._client = types.SimpleNamespace(models=FakeModels())
-    col = rag.collection(tempfile.mkdtemp())
-    main.app.dependency_overrides[main.get_collection] = lambda: col
     with TestClient(main.app) as c:
         yield c
 
@@ -143,3 +143,19 @@ def test_list_after_heading_gets_blank_line():
     text = "**Religious**\n1. A\n2. B\n**Historical**\n14. C\n15. D"
     fixed = rag.fix_lists(text)
     assert "**Historical**\n\n14. C\n15. D" in fixed and "1. A\n2. B" in fixed
+
+
+def test_search_ranks_by_similarity_and_delete_removes_chunks(client):
+    def by_word(model, contents, config):
+        return types.SimpleNamespace(embeddings=[types.SimpleNamespace(
+            values=[float("leave" in c), float("salary" in c), 0.1]) for c in contents])
+
+    rag._client.models.embed_content = by_word
+    h = login(client, "asha")
+    upload(client, h, pdf("leave policy"), "leave.pdf")
+    doc_id = upload(client, h, pdf("salary policy"), "pay.pdf").json()["id"]
+    with Session(engine) as db:
+        assert rag.retrieve(db, 1, "salary?", k=1)[0]["source"] == "pay.pdf"
+    client.delete(f"/documents/{doc_id}", headers=h)
+    with Session(engine) as db:
+        assert [c.source for c in db.scalars(select(Chunk))] == ["leave.pdf"]

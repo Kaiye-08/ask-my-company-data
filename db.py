@@ -1,10 +1,15 @@
-"""Users and documents. SQLite by default; set DATABASE_URL for PostgreSQL."""
+"""Users, documents and search chunks. SQLite by default; set DATABASE_URL for PostgreSQL."""
 import os
 
-from sqlalchemy import ForeignKey, UniqueConstraint, create_engine
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import JSON, ForeignKey, Text, UniqueConstraint, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-engine = create_engine(os.getenv("DATABASE_URL", "sqlite:///app.db"))
+URL = os.getenv("DATABASE_URL", "sqlite:///app.db")
+# Hosts such as Neon give "postgresql://"; tell SQLAlchemy to use psycopg 3.
+if URL.startswith("postgresql://"):
+    URL = URL.replace("postgresql://", "postgresql+psycopg://", 1)
+engine = create_engine(URL, pool_pre_ping=True)
 
 
 class Base(DeclarativeBase):
@@ -26,6 +31,25 @@ class Document(Base):
     name: Mapped[str]
     sha: Mapped[str]
     chunks: Mapped[int]
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    doc_id: Mapped[int] = mapped_column(index=True)
+    source: Mapped[str]
+    page: Mapped[int]
+    text: Mapped[str] = mapped_column(Text)
+    # A pgvector column on PostgreSQL, plain JSON on SQLite (local runs and tests).
+    embedding = mapped_column(JSON().with_variant(Vector(), "postgresql"), nullable=False)
+
+
+def init_db():
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    Base.metadata.create_all(engine)
 
 
 def get_db():
