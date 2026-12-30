@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask My Company Data</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<section id="auth" hidden>
+  <form class="card" id="authForm">
+    <h1>Ask My Company Data</h1>
+    <p class="muted">Upload documents. Get answers with page citations.</p>
+    <label>Username<input name="username" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="msg" id="authMsg" role="status"></p>
+    <button class="primary" value="login">Log in</button>
+    <button value="signup">Create account</button>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <aside>
+    <h2>Your files</h2>
+    <label class="upload">+ Upload PDF<input type="file" id="file" accept="application/pdf" multiple></label>
+    <p class="msg" id="fileMsg" role="status"></p>
+    <ul id="docs"></ul>
+    <button id="logout">Log out</button>
+  </aside>
+  <main>
+    <div id="chat" aria-live="polite">
+      <div class="empty">
+        <h1>What do you want to know?</h1>
+        <p class="muted">Upload a PDF, then ask a question about it.</p>
+      </div>
+    </div>
+    <form id="askForm">
+      <input id="question" placeholder="Ask a question about your documents" maxlength="1000" autocomplete="off" required>
+      <button class="primary">Ask</button>
+    </form>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

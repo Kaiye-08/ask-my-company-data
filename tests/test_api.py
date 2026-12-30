@@ -114,3 +114,32 @@ def test_backup_model_used_when_main_is_busy(client):
     rag._client.models.generate_content = busy_then_ok
     r = client.post("/ask", headers=h, json={"question": "leave?"})
     assert r.json()["answer"] == "from backup" and len(tried) == 2
+
+
+def test_ui_is_served(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "Ask My Company Data" in r.text
+    assert client.get("/static/app.js").status_code == 200
+
+
+def test_small_library_is_read_in_full_and_only_cited_pages_return(client):
+    h = login(client, "asha")
+    for i in range(8):
+        upload(client, h, pdf(f"Place number {i}"), f"{i}.pdf")
+    seen = []
+
+    def cite_last(model, contents, config):
+        seen.append(contents)
+        return types.SimpleNamespace(text="Found it [8].")
+
+    rag._client.models.generate_content = cite_last
+    r = client.post("/ask", headers=h, json={"question": "list places"}).json()
+    assert all(f"Place number {i}" in seen[0] for i in range(8))
+    assert r["answer"] == "Found it [1]."
+    assert [s["source"] for s in r["sources"]] == ["7.pdf"]
+
+
+def test_list_after_heading_gets_blank_line():
+    text = "**Religious**\n1. A\n2. B\n**Historical**\n14. C\n15. D"
+    fixed = rag.fix_lists(text)
+    assert "**Historical**\n\n14. C\n15. D" in fixed and "1. A\n2. B" in fixed

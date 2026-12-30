@@ -3,9 +3,12 @@ import hashlib
 import io
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +18,7 @@ import auth
 import rag
 from db import Base, Document, User, engine, get_db
 
+STATIC = Path(__file__).parent / "static"
 MAX_BYTES = 10 * 1024 * 1024
 MAX_CHUNKS = 500
 log = logging.getLogger("askdata")
@@ -27,6 +31,16 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Ask My Company Data", lifespan=lifespan)
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    # Only allow scripts and styles from this server.
+    return FileResponse(STATIC / "index.html",
+                        headers={"Content-Security-Policy": "default-src 'self'"})
 
 
 def get_collection():

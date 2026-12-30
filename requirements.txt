@@ -7,6 +7,4 @@ python-multipart
 sqlalchemy
 bcrypt
 PyJWT
-streamlit
-requests
 psycopg[binary]

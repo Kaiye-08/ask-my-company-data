@@ -6,7 +6,7 @@ Log in, upload PDFs and get answers with page citations. Each user sees only the
 
 1. Copy `.env.example` to `.env` and fill in the three values.
 2. `docker compose up --build`
-3. Open http://localhost:8501
+3. Open http://localhost:8000
 
 ## Run without Docker
 
@@ -17,7 +17,7 @@ Log in, upload PDFs and get answers with page citations. Each user sees only the
        source .venv/bin/activate        # Windows: .venv\Scripts\activate
        pip install -r requirements-dev.txt
 
-3. In one terminal, start the backend:
+3. Start the app:
 
        export GEMINI_API_KEY=your-key
        export SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
@@ -29,7 +29,7 @@ Log in, upload PDFs and get answers with page citations. Each user sees only the
        $env:SECRET_KEY=python -c "import secrets; print(secrets.token_hex(32))"
        uvicorn main:app
 
-4. In a second terminal (with .venv activated): `streamlit run app.py`
+4. Open http://localhost:8000
 
 API docs: http://localhost:8000/docs
 Tests (no API key needed): `pytest`
