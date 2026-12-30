@@ -50,3 +50,5 @@ Do not upload private documents on the free API tier.
 This is a small, simple test set. Harder multi-document questions are next.
 
 Run: `python evaluate.py Explore_Nashik.pdf --answers`
+
+**Live demo:** https://ask-my-company-data.onrender.com/
