@@ -40,3 +40,4 @@ details.flash { border-color:var(--accent); }
   aside { max-height:35dvh; border-right:0; border-bottom:1px solid var(--line); }
   #docs { flex:none; }
 }
+.small { font-size:12px; margin:0; }

@@ -3,6 +3,7 @@ import hashlib
 import io
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
@@ -10,17 +11,19 @@ from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import auth
 import rag
-from db import Chunk, Document, User, get_db, init_db
+from db import Chunk, Document, Usage, User, get_db, init_db
 
 STATIC = Path(__file__).parent / "static"
 MAX_BYTES = 10 * 1024 * 1024
 MAX_CHUNKS = 500
+# Daily limits (per user, everyone together) to protect the free API quota.
+LIMITS = {"ask": (30, 300), "upload": (10, 60)}
 log = logging.getLogger("askdata")
 
 
@@ -50,6 +53,20 @@ class Signup(BaseModel):
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+
+def use_quota(db, user_id, kind):
+    """Record one request, or refuse it if a daily limit is reached."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    recent = select(func.count()).select_from(Usage).where(
+        Usage.kind == kind, Usage.at > now - timedelta(days=1))
+    per_user, total = LIMITS[kind]
+    if db.scalar(recent.where(Usage.user_id == user_id)) >= per_user:
+        raise HTTPException(429, "You've reached today's limit. Try again tomorrow.")
+    if db.scalar(recent) >= total:
+        raise HTTPException(429, "The demo is at today's limit. Try again tomorrow.")
+    db.add(Usage(user_id=user_id, kind=kind, at=now))
+    db.commit()
 
 
 @app.post("/signup", status_code=201)
@@ -93,6 +110,7 @@ def upload(file: UploadFile, user: User = Depends(auth.current_user),
     if len(pages) > MAX_CHUNKS:
         raise HTTPException(413, "Document is too long")
 
+    use_quota(db, user.id, "upload")
     doc = Document(user_id=user.id, name=file.filename or "file.pdf",
                    sha=sha, chunks=len(pages))
     db.add(doc)
@@ -127,6 +145,7 @@ def delete_document(doc_id: int, user: User = Depends(auth.current_user),
 @app.post("/ask")
 def ask(body: Question, user: User = Depends(auth.current_user),
         db: Session = Depends(get_db)):
+    use_quota(db, user.id, "ask")
     try:
         text, sources = rag.answer(db, user.id, body.question)
     except Exception:

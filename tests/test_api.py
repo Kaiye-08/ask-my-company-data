@@ -159,3 +159,14 @@ def test_search_ranks_by_similarity_and_delete_removes_chunks(client):
     client.delete(f"/documents/{doc_id}", headers=h)
     with Session(engine) as db:
         assert [c.source for c in db.scalars(select(Chunk))] == ["leave.pdf"]
+
+
+def test_daily_limits(client, monkeypatch):
+    monkeypatch.setitem(main.LIMITS, "ask", (2, 3))
+    a, b = login(client, "asha"), login(client, "ravi")
+
+    def ask(headers):
+        return client.post("/ask", headers=headers, json={"question": "hi"}).status_code
+
+    assert [ask(a), ask(a), ask(a)] == [200, 200, 429]  # per user
+    assert [ask(b), ask(b)] == [200, 429]  # everyone together

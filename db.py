@@ -1,5 +1,6 @@
 """Users, documents and search chunks. SQLite by default; set DATABASE_URL for PostgreSQL."""
 import os
+from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, ForeignKey, Text, UniqueConstraint, create_engine, text
@@ -43,6 +44,14 @@ class Chunk(Base):
     text: Mapped[str] = mapped_column(Text)
     # A pgvector column on PostgreSQL, plain JSON on SQLite (local runs and tests).
     embedding = mapped_column(JSON().with_variant(Vector(), "postgresql"), nullable=False)
+
+
+class Usage(Base):
+    __tablename__ = "usage"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    kind: Mapped[str]
+    at: Mapped[datetime] = mapped_column(index=True)
 
 
 def init_db():
