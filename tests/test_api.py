@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from reportlab.pdfgen import canvas
 
 TMP = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{TMP}/test.db"  # never touch real data
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", f"sqlite:///{TMP}/test.db")  # never touch real data
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-123"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -98,3 +98,19 @@ def test_model_failure_saves_nothing(client):
     rag._client.models.broken = True
     assert upload(client, h, pdf("x y z")).status_code == 502
     assert client.get("/documents", headers=h).json() == []
+
+
+def test_backup_model_used_when_main_is_busy(client):
+    tried = []
+
+    def busy_then_ok(model, **kwargs):
+        tried.append(model)
+        if model == rag.CHAT_MODEL:
+            raise rag.errors.ServerError(503, {"error": {"message": "busy"}})
+        return types.SimpleNamespace(text="from backup")
+
+    h = login(client, "asha")
+    upload(client, h, pdf("Leave is 20 days"))
+    rag._client.models.generate_content = busy_then_ok
+    r = client.post("/ask", headers=h, json={"question": "leave?"})
+    assert r.json()["answer"] == "from backup" and len(tried) == 2

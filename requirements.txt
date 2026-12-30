@@ -1,5 +1,5 @@
 google-genai
-chromadb
+chromadb>=1.5,<2
 pypdf
 fastapi
 uvicorn
@@ -9,3 +9,4 @@ bcrypt
 PyJWT
 streamlit
 requests
+psycopg[binary]

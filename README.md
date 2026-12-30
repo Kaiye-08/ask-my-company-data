@@ -2,7 +2,13 @@
 
 Log in, upload PDFs and get answers with page citations. Each user sees only their own files.
 
-## Run
+## Run with Docker
+
+1. Copy `.env.example` to `.env` and fill in the three values.
+2. `docker compose up --build`
+3. Open http://localhost:8501
+
+## Run without Docker
 
 1. Get a free API key at https://aistudio.google.com/apikey
 2. Set up (Python 3.10+):
@@ -28,7 +34,7 @@ Log in, upload PDFs and get answers with page citations. Each user sees only the
 API docs: http://localhost:8000/docs
 Tests (no API key needed): `pytest`
 
-The database is SQLite for now. PostgreSQL comes with the Docker setup.
+Without Docker the database is SQLite. Docker Compose uses PostgreSQL.
 Do not upload private documents on the free API tier.
 
 ## Evaluation
