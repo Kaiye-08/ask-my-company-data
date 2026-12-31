@@ -29,12 +29,26 @@ sales(id INTEGER, employee_id INTEGER, amount INTEGER, sold_on TEXT,
 Dates are TEXT as YYYY-MM-DD. Regions are North, South, East, West."""
 
 
+# How the tables link to each other.
+LINKS = {("employees", "department_id"): "departments.id",
+         ("sales", "employee_id"): "employees.id"}
+
+
 def describe():
-    """Table and column names, read from our own fresh database (no model SQL)."""
+    """Tables, columns and keys, read from our own fresh database (no model SQL)."""
     conn = build_database()
     try:
-        return [[table, ", ".join(c[1] for c in conn.execute(f"PRAGMA table_info({table})"))]
-                for table in sorted(TABLES)]
+        rows = []
+        for table in sorted(TABLES):
+            columns = []
+            for _, name, _, _, _, is_primary in conn.execute(f"PRAGMA table_info({table})"):
+                if is_primary:
+                    name += " (primary key)"
+                elif (table, name) in LINKS:
+                    name += f" (links to {LINKS[table, name]})"
+                columns.append(name)
+            rows.append([table, ", ".join(columns)])
+        return rows
     finally:
         conn.close()
 
@@ -113,7 +127,7 @@ def write_sql(question):
             f"Write one SQLite SELECT query that answers the question.\n{SCHEMA}\n"
             f"Today is {date.today().isoformat()}. 'Last month' means the previous "
             "calendar month. Reply with only the SQL, no explanation. If asked which "
-            "tables or columns exist, reply exactly SCHEMA. If these tables "
+            "tables, columns or keys exist, reply exactly SCHEMA. If these tables "
             "cannot answer it, or it asks to change data, reply exactly CANNOT.")),
     )
     sql = (response.text or "").strip()
