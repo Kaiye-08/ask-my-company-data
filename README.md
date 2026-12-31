@@ -5,7 +5,7 @@ Ask questions in plain English about your PDFs or a company database. Answers fr
 **Live demo:** https://ask-my-company-data.onrender.com/
 *(Free hosting: the first visit may take a minute to wake up. Do not upload private documents.)*
 
-![Screenshot of the app](docs/screenshot.png)
+![Screenshot of the app](docs/Screenshot 2026-12-31 103106.png)
 
 ## Features
 
