@@ -164,6 +164,28 @@ function render(parent, text, sources) {
   }
 }
 
+function renderTable(parent, result) {
+  const table = el("table");
+  const head = el("tr");
+  head.append(...result.columns.map((name) => el("th", name)));
+  table.append(head, ...result.rows.map((row) => {
+    const tr = el("tr");
+    tr.append(...row.map((value) => el("td", value === null ? "–" : String(value))));
+    return tr;
+  }));
+  const wrap = el("div", "", "table");
+  wrap.append(table);
+  const query = el("details");
+  query.append(el("summary", "SQL used"), el("pre", result.sql));
+  parent.append(result.rows.length ? wrap : el("p", "No matching rows."), query);
+}
+
+$("mode").onchange = (event) => {
+  $("question").placeholder = event.target.value === "data"
+    ? "e.g. Which department had the highest sales last month?"
+    : "Ask a question about your documents";
+};
+
 $("askForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("question");
@@ -171,13 +193,21 @@ $("askForm").addEventListener("submit", async (event) => {
   const question = input.value.trim();
   if (!question || button.disabled) return;
   document.querySelector(".empty")?.remove();
-  const answer = el("div", "Searching your documents...", "a muted");
+  const useData = $("mode").value === "data";
+  const answer = el("div", useData ? "Querying the data..." : "Searching your documents...", "a muted");
   $("chat").append(el("div", question, "q"), answer);
   answer.scrollIntoView({ block: "nearest" });
   input.value = "";
   button.disabled = true;
   try {
-    const result = await api("/ask", { method: "POST", json: { question } });
+    const result = await api(useData ? "/ask-data" : "/ask", { method: "POST", json: { question } });
+    if (useData) {
+      answer.className = "a";
+      answer.textContent = "";
+      renderTable(answer, result);
+      button.disabled = false;
+      return;
+    }
     const sources = result.sources.map((source, i) => {
       const box = el("details");
       box.append(el("summary", `[${i + 1}] ${source.source}, page ${source.page}`), el("p", source.text));

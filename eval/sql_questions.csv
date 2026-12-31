@@ -1,0 +1,13 @@
+question,reference_sql
+How many employees are there?,SELECT COUNT(*) FROM employees
+List the department names.,SELECT name FROM departments
+Which department had the highest sales last month?,"SELECT d.name FROM sales s JOIN employees e ON e.id=s.employee_id JOIN departments d ON d.id=e.department_id WHERE strftime('%Y-%m',s.sold_on)=strftime('%Y-%m','now','start of month','-1 month') GROUP BY d.id ORDER BY SUM(s.amount) DESC LIMIT 1"
+What were total sales in the North region?,SELECT SUM(amount) FROM sales WHERE region='North'
+Who has the highest salary?,SELECT name FROM employees ORDER BY salary DESC LIMIT 1
+How many employees are in Engineering?,SELECT COUNT(*) FROM employees e JOIN departments d ON d.id=e.department_id WHERE d.name='Engineering'
+Which employee has made the most sales by value?,SELECT e.name FROM sales s JOIN employees e ON e.id=s.employee_id GROUP BY e.id ORDER BY SUM(s.amount) DESC LIMIT 1
+What is the average salary of managers?,SELECT AVG(salary) FROM employees WHERE role='Manager'
+How many sales were made in each region?,"SELECT region, COUNT(*) FROM sales GROUP BY region"
+Which departments made no sales?,SELECT name FROM departments WHERE id NOT IN (SELECT e.department_id FROM employees e JOIN sales s ON s.employee_id=e.id)
+What was the single largest sale amount?,SELECT MAX(amount) FROM sales
+Name the top 3 employees by total sales.,SELECT e.name FROM sales s JOIN employees e ON e.id=s.employee_id GROUP BY e.id ORDER BY SUM(s.amount) DESC LIMIT 3

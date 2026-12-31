@@ -37,6 +37,14 @@ Tests (no API key needed): `pytest`
 Docker Compose uses PostgreSQL with pgvector for the search index. Without Docker, SQLite is used.
 Do not upload private documents on the free API tier.
 
+## Ask the company database
+
+Choose "Sample company data" and ask in plain English. The generated SQL is shown with the result.
+
+Safety: the data is made up and lives in a separate in-memory SQLite database with no user data. SQLite's authorizer allows only reads of three tables and a short list of functions, one statement at a time, with time, size and row limits.
+
+Run the SQL evaluation: `python evaluate_sql.py`
+
 ## Evaluation
 
 30-question test set on one 27-page PDF (`eval/questions.csv`):

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 import auth
 import rag
+import sqltool
 from db import Chunk, Document, Usage, User, get_db, init_db
 
 STATIC = Path(__file__).parent / "static"
@@ -152,3 +153,22 @@ def ask(body: Question, user: User = Depends(auth.current_user),
         log.exception("Answering failed")
         raise HTTPException(502, "The AI service failed. Try again shortly.")
     return {"answer": text, "sources": sources}
+
+
+@app.post("/ask-data")
+def ask_data(body: Question, user: User = Depends(auth.current_user),
+             db: Session = Depends(get_db)):
+    use_quota(db, user.id, "ask")
+    try:
+        sql = sqltool.write_sql(body.question)
+    except Exception:
+        log.exception("Writing SQL failed")
+        raise HTTPException(502, "The AI service failed. Try again shortly.")
+    if sql is None:
+        raise HTTPException(400, "The sample company data can't answer that.")
+    try:
+        columns, rows = sqltool.run_query(sql)
+    except sqltool.UnsafeQuery:
+        log.warning("Rejected query: %r", sql)
+        raise HTTPException(400, "That query was blocked or could not run.")
+    return {"sql": sql, "columns": columns, "rows": rows}
