@@ -52,4 +52,4 @@ def test_column_names_are_shown_without_running_model_sql(client):  # noqa: F811
     h = login(client, "asha")
     rag._client.models.generate_content = lambda **kw: types.SimpleNamespace(text="SCHEMA")
     rows = client.post("/ask-data", headers=h, json={"question": "columns?"}).json()["rows"]
-    assert ["departments", "id, name"] in rows and len(rows) == 3
+    assert ["departments", "id (primary key), name"] in rows and len(rows) == 3

@@ -37,6 +37,8 @@ Tests (no API key needed): `pytest`
 Docker Compose uses PostgreSQL with pgvector for the search index. Without Docker, SQLite is used.
 Do not upload private documents on the free API tier.
 
+Scanned pages (up to 10 per file) are read by Gemini as OCR.
+
 ## Ask the company database
 
 Choose "Sample company data" and ask in plain English. The generated SQL is shown with the result.

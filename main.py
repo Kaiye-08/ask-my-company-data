@@ -102,22 +102,30 @@ def upload(file: UploadFile, user: User = Depends(auth.current_user),
     if db.scalar(select(Document).where(Document.user_id == user.id, Document.sha == sha)):
         raise HTTPException(409, "You already uploaded this file")
     try:
-        pages = rag.read_pages(io.BytesIO(data))
+        extracted = rag.extract(io.BytesIO(data))
     except Exception:
         log.exception("Could not read PDF")
         raise HTTPException(400, "PDF is damaged or password protected")
-    if not pages:
-        raise HTTPException(400, "No text found (scanned PDF?)")
-    if len(pages) > MAX_CHUNKS:
-        raise HTTPException(413, "Document is too long")
+    scanned = sum(1 for _, _, scan in extracted if scan)
+    if scanned > rag.MAX_SCANNED_PAGES:
+        raise HTTPException(413, f"Too many scanned pages (limit {rag.MAX_SCANNED_PAGES})")
+    if not scanned and not any(text.strip() for _, text, _ in extracted):
+        raise HTTPException(400, "No text found in this PDF")
 
     use_quota(db, user.id, "upload")
-    doc = Document(user_id=user.id, name=file.filename or "file.pdf",
-                   sha=sha, chunks=len(pages))
-    db.add(doc)
-    db.flush()  # get doc.id; nothing is saved unless indexing succeeds
     try:
+        pages = rag.to_chunks(extracted)  # OCR happens here
+        if not pages:
+            raise HTTPException(400, "No text found in this PDF")
+        if len(pages) > MAX_CHUNKS:
+            raise HTTPException(413, "Document is too long")
+        doc = Document(user_id=user.id, name=file.filename or "file.pdf",
+                       sha=sha, chunks=len(pages))
+        db.add(doc)
+        db.flush()  # get doc.id; nothing is saved unless indexing succeeds
         rag.index(db, user.id, doc.id, doc.name, pages)
+    except HTTPException:
+        raise
     except Exception:
         log.exception("Indexing failed")
         db.rollback()
