@@ -33,15 +33,11 @@
     <div id="chat" aria-live="polite">
       <div class="empty">
         <h1>What do you want to know?</h1>
-        <p class="muted">Upload a PDF, then ask a question about it.</p>
+        <p class="muted">Ask about a PDF you upload, or about the sample company data.</p>
       </div>
     </div>
     <form id="askForm">
-      <select id="mode" aria-label="What to ask about">
-        <option value="docs">My documents</option>
-        <option value="data">Sample company data</option>
-      </select>
-      <input id="question" placeholder="Ask a question about your documents" maxlength="1000" autocomplete="off" required>
+      <input id="question" placeholder="Ask about your documents or the sample company data" maxlength="1000" autocomplete="off" required>
       <button class="primary">Ask</button>
     </form>
   </main>

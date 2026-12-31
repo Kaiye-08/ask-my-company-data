@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 import auth
 import rag
+import router
 import sqltool
 from db import Chunk, Document, Usage, User, get_db, init_db
 
@@ -151,24 +152,18 @@ def delete_document(doc_id: int, user: User = Depends(auth.current_user),
     db.commit()
 
 
-@app.post("/ask")
-def ask(body: Question, user: User = Depends(auth.current_user),
-        db: Session = Depends(get_db)):
-    use_quota(db, user.id, "ask")
+def from_documents(db, user_id, question):
     try:
-        text, sources = rag.answer(db, user.id, body.question)
+        text, sources = rag.answer(db, user_id, question)
     except Exception:
         log.exception("Answering failed")
         raise HTTPException(502, "The AI service failed. Try again shortly.")
     return {"answer": text, "sources": sources}
 
 
-@app.post("/ask-data")
-def ask_data(body: Question, user: User = Depends(auth.current_user),
-             db: Session = Depends(get_db)):
-    use_quota(db, user.id, "ask")
+def from_data(question):
     try:
-        sql = sqltool.write_sql(body.question)
+        sql = sqltool.write_sql(question)
     except Exception:
         log.exception("Writing SQL failed")
         raise HTTPException(502, "The AI service failed. Try again shortly.")
@@ -184,3 +179,33 @@ def ask_data(body: Question, user: User = Depends(auth.current_user),
         log.warning("Rejected query: %r", sql)
         raise HTTPException(400, "That query was blocked or could not run.")
     return {"sql": sql, "columns": columns, "rows": rows}
+
+
+@app.post("/chat")
+def chat(body: Question, user: User = Depends(auth.current_user),
+         db: Session = Depends(get_db)):
+    """Pick the right tool, then answer."""
+    use_quota(db, user.id, "ask")
+    names = db.scalars(select(Document.name).where(Document.user_id == user.id)).all()
+    try:
+        tool = router.route(body.question, names)
+    except Exception:
+        log.exception("Routing failed")
+        raise HTTPException(502, "The AI service failed. Try again shortly.")
+    result = (from_data(body.question) if tool == "data"
+              else from_documents(db, user.id, body.question))
+    return {"tool": tool, **result}
+
+
+@app.post("/ask")
+def ask(body: Question, user: User = Depends(auth.current_user),
+        db: Session = Depends(get_db)):
+    use_quota(db, user.id, "ask")
+    return from_documents(db, user.id, body.question)
+
+
+@app.post("/ask-data")
+def ask_data(body: Question, user: User = Depends(auth.current_user),
+             db: Session = Depends(get_db)):
+    use_quota(db, user.id, "ask")
+    return from_data(body.question)

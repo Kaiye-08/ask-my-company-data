@@ -165,9 +165,9 @@ def fix_lists(text):
                   r"\1\n\n", text)
 
 
-def generate(contents, config):
+def generate(contents, config, models=None):
     """Try the main model, then backups if it is overloaded or rate limited."""
-    models = [CHAT_MODEL, *FALLBACK_MODELS]
+    models = models or [CHAT_MODEL, *FALLBACK_MODELS]
     for i, model in enumerate(models):
         try:
             return client().models.generate_content(

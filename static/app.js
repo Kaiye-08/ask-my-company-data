@@ -180,12 +180,6 @@ function renderTable(parent, result) {
   parent.append(result.rows.length ? wrap : el("p", "No matching rows."), query);
 }
 
-$("mode").onchange = (event) => {
-  $("question").placeholder = event.target.value === "data"
-    ? "e.g. Which department had the highest sales last month?"
-    : "Ask a question about your documents";
-};
-
 $("askForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("question");
@@ -193,17 +187,19 @@ $("askForm").addEventListener("submit", async (event) => {
   const question = input.value.trim();
   if (!question || button.disabled) return;
   document.querySelector(".empty")?.remove();
-  const useData = $("mode").value === "data";
-  const answer = el("div", useData ? "Querying the data..." : "Searching your documents...", "a muted");
+  const answer = el("div", "Thinking...", "a muted");
   $("chat").append(el("div", question, "q"), answer);
   answer.scrollIntoView({ block: "nearest" });
   input.value = "";
   button.disabled = true;
   try {
-    const result = await api(useData ? "/ask-data" : "/ask", { method: "POST", json: { question } });
-    if (useData) {
-      answer.className = "a";
-      answer.textContent = "";
+    const result = await api("/chat", { method: "POST", json: { question } });
+    const from = result.tool === "data" ? "sample company data" : "your documents";
+    const label = el("p", `Answered from ${from}`, "muted small");
+    answer.className = "a";
+    answer.textContent = "";
+    answer.append(label);
+    if (result.tool === "data") {
       renderTable(answer, result);
       button.disabled = false;
       return;
@@ -213,8 +209,6 @@ $("askForm").addEventListener("submit", async (event) => {
       box.append(el("summary", `[${i + 1}] ${source.source}, page ${source.page}`), el("p", source.text));
       return { box, source: { name: source.source, page: source.page } };
     });
-    answer.className = "a";
-    answer.textContent = "";
     render(answer, result.answer, sources);
     answer.append(...sources.map((s) => s.box));
     answer.scrollIntoView({ block: "start" });
