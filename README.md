@@ -6,7 +6,8 @@ Ask questions in plain English about your PDFs or a company database. Answers fr
 *(Free hosting: the first visit may take a minute to wake up. Do not upload private documents.)*
 
 ![Screenshot of the app]
-(docs\Screenshot 2026-12-31 103106.png)
+<img width="958" height="435" alt="Screenshot 2026-12-31 103106" src="https://github.com/user-attachments/assets/4468b68c-0b72-42b8-9994-d597c98be459" />
+
 ## Features
 
 - **Document Q&A** with page citations, across multiple PDFs
