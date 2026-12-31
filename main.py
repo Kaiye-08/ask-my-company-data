@@ -165,7 +165,11 @@ def ask_data(body: Question, user: User = Depends(auth.current_user),
         log.exception("Writing SQL failed")
         raise HTTPException(502, "The AI service failed. Try again shortly.")
     if sql is None:
-        raise HTTPException(400, "The sample company data can't answer that.")
+        raise HTTPException(400, "I can only read the sample data: departments, "
+                                 "employees and sales.")
+    if sql.upper() == "SCHEMA":
+        return {"sql": "-- no query needed: this is the table layout",
+                "columns": ["table", "columns"], "rows": sqltool.describe()}
     try:
         columns, rows = sqltool.run_query(sql)
     except sqltool.UnsafeQuery:

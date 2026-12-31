@@ -46,3 +46,10 @@ def test_ask_data_endpoint(client):  # noqa: F811
     assert reply("```sql\nSELECT name FROM departments\n```").json()["rows"][0] == ["Enterprise Sales"]
     assert reply("DELETE FROM sales").status_code == 400
     assert reply("CANNOT").status_code == 400
+
+
+def test_column_names_are_shown_without_running_model_sql(client):  # noqa: F811
+    h = login(client, "asha")
+    rag._client.models.generate_content = lambda **kw: types.SimpleNamespace(text="SCHEMA")
+    rows = client.post("/ask-data", headers=h, json={"question": "columns?"}).json()["rows"]
+    assert ["departments", "id, name"] in rows and len(rows) == 3

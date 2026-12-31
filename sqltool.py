@@ -29,6 +29,16 @@ sales(id INTEGER, employee_id INTEGER, amount INTEGER, sold_on TEXT,
 Dates are TEXT as YYYY-MM-DD. Regions are North, South, East, West."""
 
 
+def describe():
+    """Table and column names, read from our own fresh database (no model SQL)."""
+    conn = build_database()
+    try:
+        return [[table, ", ".join(c[1] for c in conn.execute(f"PRAGMA table_info({table})"))]
+                for table in sorted(TABLES)]
+    finally:
+        conn.close()
+
+
 class UnsafeQuery(Exception):
     pass
 
@@ -102,7 +112,8 @@ def write_sql(question):
         config=types.GenerateContentConfig(system_instruction=(
             f"Write one SQLite SELECT query that answers the question.\n{SCHEMA}\n"
             f"Today is {date.today().isoformat()}. 'Last month' means the previous "
-            "calendar month. Reply with only the SQL, no explanation. If these tables "
+            "calendar month. Reply with only the SQL, no explanation. If asked which "
+            "tables or columns exist, reply exactly SCHEMA. If these tables "
             "cannot answer it, or it asks to change data, reply exactly CANNOT.")),
     )
     sql = (response.text or "").strip()
